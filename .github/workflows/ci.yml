@@ -1,0 +1,135 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Verify SHA256SUMS.txt
+        run: |
+          if command -v shasum >/dev/null 2>&1; then
+            shasum -a 256 -c SHA256SUMS.txt
+          else
+            sha256sum -c SHA256SUMS.txt
+          fi
+
+      - name: Validate Ruby Formula and Cask syntax
+        run: |
+          ruby --version
+          ruby -c Formula/mekreflect.rb Casks/mekproof.rb
+
+      - name: Verify live HTTP 200 and SHA-256 parity of MEKreflect-Releases v1.0.0 assets
+        run: |
+          python3 -I -B - <<'PY'
+          import hashlib
+          import pathlib
+          import re
+          import subprocess
+          import sys
+          import tempfile
+
+          formula_text = pathlib.Path("Formula/mekreflect.rb").read_text(encoding="utf-8")
+          cask_text = pathlib.Path("Casks/mekproof.rb").read_text(encoding="utf-8")
+          readme_text = pathlib.Path("README.md").read_text(encoding="utf-8")
+
+          def extract(pattern: str, text: str, label: str) -> str:
+              m = re.search(pattern, text)
+              if not m:
+                  raise RuntimeError(f"Failed to parse {label}")
+              return m.group(1)
+
+          formula_ver = extract(r'version\s+"([^"]+)"', formula_text, "formula version")
+          formula_url = extract(r'url\s+"([^"]+)"', formula_text, "formula url")
+          formula_sha = extract(r'sha256\s+"([0-9a-f]{64})"', formula_text, "formula sha256")
+
+          cask_ver = extract(r'version\s+"([^"]+)"', cask_text, "cask version")
+          cask_url_raw = extract(r'url\s+"([^"]+)"', cask_text, "cask url")
+          cask_url = cask_url_raw.replace("#{version}", cask_ver)
+          cask_sha = extract(r'sha256\s+"([0-9a-f]{64})"', cask_text, "cask sha256")
+
+          if formula_ver != "1.0.0" or cask_ver != "1.0.0":
+              raise RuntimeError(f"Unexpected versions: formula={formula_ver}, cask={cask_ver}")
+
+          sums_url = "https://github.com/MEKreflect/MEKreflect-Releases/releases/download/v1.0.0/SHA256SUMS.txt"
+
+          def head_status(url: str) -> str:
+              proc = subprocess.run(
+                  ["curl", "-fsSIL", "-o", "/dev/null", "-w", "%{http_code}", url],
+                  capture_output=True,
+                  text=True,
+                  check=False,
+              )
+              if proc.returncode != 0 or proc.stdout.strip() != "200":
+                  raise RuntimeError(f"HTTP check failed for {url}: rc={proc.returncode} status={proc.stdout.strip()} err={proc.stderr.strip()}")
+              return proc.stdout.strip()
+
+          with tempfile.TemporaryDirectory(prefix="homebrew_tap_ci_") as td:
+              tmp = pathlib.Path(td)
+              sums_status = head_status(sums_url)
+              sums_path = tmp / "SHA256SUMS.txt"
+              subprocess.run(["curl", "-fsSL", "-o", str(sums_path), sums_url], check=True)
+              upstream_sums = {}
+              for line in sums_path.read_text(encoding="utf-8").splitlines():
+                  parts = line.strip().split()
+                  if len(parts) == 2:
+                      upstream_sums[parts[1]] = parts[0]
+              print(f"[OK] {sums_url} HTTP {sums_status} ({len(upstream_sums)} entries)")
+
+              assets = [
+                  ("Formula/mekreflect.rb", "mek-cli-darwin-arm64.zip", formula_url, formula_sha),
+                  ("Casks/mekproof.rb", "MEKProof-darwin-arm64.dmg", cask_url, cask_sha),
+              ]
+              for src_file, fname, url, expected_sha in assets:
+                  status = head_status(url)
+                  dest = tmp / fname
+                  subprocess.run(["curl", "-fsSL", "-o", str(dest), url], check=True)
+                  h = hashlib.sha256()
+                  with dest.open("rb") as fh:
+                      for chunk in iter(lambda: fh.read(65536), b""):
+                          h.update(chunk)
+                  actual_sha = h.hexdigest()
+                  if actual_sha != expected_sha:
+                      raise RuntimeError(f"{src_file} SHA-256 mismatch: expected {expected_sha}, got {actual_sha}")
+                  if upstream_sums.get(fname) != actual_sha:
+                      raise RuntimeError(f"Upstream SHA256SUMS.txt mismatch for {fname}: {upstream_sums.get(fname)} != {actual_sha}")
+                  if expected_sha not in readme_text:
+                      raise RuntimeError(f"README.md missing SHA-256 {expected_sha} for {fname}")
+                  print(f"[OK] {fname}: HTTP {status}, SHA-256={actual_sha} matches {src_file}, upstream SHA256SUMS.txt, and README.md")
+          PY
+
+      - name: Assert zero bytecode artifacts
+        run: |
+          FOUND="$(find . -path './.git' -prune -o \( -name '*.pyc' -o -name '__pycache__' \) -print)"
+          if [ -n "$FOUND" ]; then
+            echo "Unexpected bytecode artifacts found:"
+            echo "$FOUND"
+            exit 1
+          fi
