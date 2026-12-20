@@ -40,7 +40,7 @@ mek-mcp-proxy --self-test --json
 mekshield-gatewayd --self-test --json
 ```
 
-`mek-attest-verify` runs standalone with no license file. `mek-mcp-proxy` and `mekshield-gatewayd` automatically load the bundled time-bounded local ML-DSA-87 evaluation license (`share/eval_v1.lic`) and hardened default policy (`config/policy_default_v2.json`) inside the formula `libexec` directory. For commercial deployment licensing, see [https://mekreflect.com/pricing/](https://mekreflect.com/pricing/).
+`mek-attest-verify` runs standalone with no license file. `mek-mcp-proxy` and `mekshield-gatewayd` automatically load the bundled time-bounded local ML-DSA-87 evaluation license (`share/eval_v1.lic`) and hardened default policy (`config/policy_default_v2.json`) inside the formula `libexec` directory. For commercial deployment licensing, see [mekreflect.com/pricing/](https://mekreflect.com/pricing/).
 
 ## Offline Verification
 
@@ -95,4 +95,4 @@ codesign -dv --verbose=4 "${MEK_LIBEXEC}/cli/mek-mcp-proxy" 2>&1 | grep -E "Auth
 - **Apple Developer Organization:** `MEKREFLEKT KONSULTANTS D.O.O.E.L.`
 - **Apple Team Identifier:** `UQBGWBWKAD`
 - **Tap Formula and Cask Definitions License:** Apache License 2.0 (see [LICENSE](LICENSE))
-- **Website:** [https://mekreflect.com](https://mekreflect.com)
+- **Website:** [mekreflect.com](https://mekreflect.com/)
