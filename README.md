@@ -73,7 +73,7 @@ Enforce cryptographic Team Identifier pinning (`TeamIdentifier=UQBGWBWKAD`) acro
 ```sh
 MEK_LIBEXEC="$(brew --prefix mekreflect)/libexec"
 codesign --verify --strict --verbose=2 \
-  -R 'anchor apple generic and certificate leaf[subject.OU] = "UQBGWBWKAD"' \
+  -R '=anchor apple generic and certificate leaf[subject.OU] = "UQBGWBWKAD"' \
   "${MEK_LIBEXEC}/cli/mek-mcp-proxy" \
   "${MEK_LIBEXEC}/cli/mekshield-gatewayd" \
   "${MEK_LIBEXEC}/cli/mek-attest-verify"
@@ -97,7 +97,7 @@ TeamIdentifier=UQBGWBWKAD
 
 ```sh
 codesign --verify --deep --strict --verbose=2 \
-  -R 'anchor apple generic and certificate leaf[subject.OU] = "UQBGWBWKAD"' \
+  -R '=anchor apple generic and certificate leaf[subject.OU] = "UQBGWBWKAD"' \
   /Applications/MEKProof.app
 spctl -a -vvv -t exec /Applications/MEKProof.app
 xcrun stapler validate /Applications/MEKProof.app

@@ -165,7 +165,7 @@ jobs:
 
           unzip -q "${stage_dir}/mek-cli-darwin-arm64.zip" -d "${cli_dir}"
           codesign --verify --strict --verbose=2 \
-            -R 'anchor apple generic and certificate leaf[subject.OU] = "UQBGWBWKAD"' \
+            -R '=anchor apple generic and certificate leaf[subject.OU] = "UQBGWBWKAD"' \
             "${cli_dir}/cli/mek-mcp-proxy" \
             "${cli_dir}/cli/mekshield-gatewayd" \
             "${cli_dir}/cli/mek-attest-verify"
@@ -173,7 +173,7 @@ jobs:
           xcrun stapler validate "${stage_dir}/MEKProof-darwin-arm64.dmg"
           hdiutil attach -nobrowse -readonly -mountpoint "${dmg_mount}" "${stage_dir}/MEKProof-darwin-arm64.dmg"
           codesign --verify --deep --strict --verbose=2 \
-            -R 'anchor apple generic and certificate leaf[subject.OU] = "UQBGWBWKAD"' \
+            -R '=anchor apple generic and certificate leaf[subject.OU] = "UQBGWBWKAD"' \
             "${dmg_mount}/MEKProof.app"
           xcrun stapler validate "${dmg_mount}/MEKProof.app"
 

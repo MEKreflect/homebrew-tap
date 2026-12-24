@@ -26,7 +26,7 @@ cask "mekproof" do
 
     Verify Apple Developer ID signature, Gatekeeper acceptance, and stapled notarization offline:
       codesign --verify --deep --strict --verbose=2 \\
-        -R 'anchor apple generic and certificate leaf[subject.OU] = "UQBGWBWKAD"' \\
+        -R '=anchor apple generic and certificate leaf[subject.OU] = "UQBGWBWKAD"' \\
         /Applications/MEKProof.app
       spctl -a -vvv -t exec /Applications/MEKProof.app
       xcrun stapler validate /Applications/MEKProof.app

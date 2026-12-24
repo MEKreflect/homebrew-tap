@@ -39,7 +39,7 @@ class Mekreflect < Formula
 
       Verify Apple Developer ID signatures and TeamIdentifier=UQBGWBWKAD offline:
         codesign --verify --strict --verbose=2 \\
-          -R 'anchor apple generic and certificate leaf[subject.OU] = "UQBGWBWKAD"' \\
+          -R '=anchor apple generic and certificate leaf[subject.OU] = "UQBGWBWKAD"' \\
           #{opt_libexec}/cli/mek-mcp-proxy \\
           #{opt_libexec}/cli/mekshield-gatewayd \\
           #{opt_libexec}/cli/mek-attest-verify
