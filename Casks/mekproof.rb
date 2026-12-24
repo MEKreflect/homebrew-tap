@@ -6,7 +6,7 @@ cask "mekproof" do
       verified: "github.com/MEKreflect/MEKreflect-Releases/"
   name "MEKProof"
   desc "Apple-notarized offline post-quantum signing and receipt verification studio"
-  homepage "https://mekreflect.com/cryptography/"
+  homepage "https://mekreflect.com/mekproof/"
 
   depends_on arch: :arm64
   depends_on macos: ">= :sonoma"
@@ -24,8 +24,16 @@ cask "mekproof" do
     MEKProof.app is signed and Apple-notarized by:
       MEKREFLEKT KONSULTANTS D.O.O.E.L. (Team ID: UQBGWBWKAD)
 
-    Verify Gatekeeper acceptance and stapled notarization offline:
+    Verify Apple Developer ID signature, Gatekeeper acceptance, and stapled notarization offline:
+      codesign --verify --deep --strict --verbose=2 \\
+        -R 'anchor apple generic and certificate leaf[subject.OU] = "UQBGWBWKAD"' \\
+        /Applications/MEKProof.app
       spctl -a -vvv -t exec /Applications/MEKProof.app
       xcrun stapler validate /Applications/MEKProof.app
+
+    Entity alignment (MEKREFLEKT KONSULTANTS D.O.O.E.L. / MEKREFLECT CONSULTANTS DOOEL Skopje)
+    and out-of-band SHA-256 digests:
+      https://mekreflect.com/legal/#entity-alignment
+      https://mekreflect.com/developers/SHA256SUMS
   EOS
 end

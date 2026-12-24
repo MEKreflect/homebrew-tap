@@ -5,9 +5,14 @@ on:
     branches:
       - main
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   PYTHONDONTWRITEBYTECODE: "1"
@@ -46,15 +51,14 @@ jobs:
           ruby --version
           ruby -c Formula/mekreflect.rb Casks/mekproof.rb
 
-      - name: Verify live HTTP 200 and SHA-256 parity of MEKreflect-Releases v1.0.0 assets
+      - name: Verify live HTTP 200 and SHA-256 parity of MEKreflect-Releases assets
         run: |
           python3 -I -B - <<'PY'
           import hashlib
+          import os
           import pathlib
           import re
           import subprocess
-          import sys
-          import tempfile
 
           formula_text = pathlib.Path("Formula/mekreflect.rb").read_text(encoding="utf-8")
           cask_text = pathlib.Path("Casks/mekproof.rb").read_text(encoding="utf-8")
@@ -75,10 +79,18 @@ jobs:
           cask_url = cask_url_raw.replace("#{version}", cask_ver)
           cask_sha = extract(r'sha256\s+"([0-9a-f]{64})"', cask_text, "cask sha256")
 
-          if formula_ver != "1.0.0" or cask_ver != "1.0.0":
-              raise RuntimeError(f"Unexpected versions: formula={formula_ver}, cask={cask_ver}")
+          if not re.fullmatch(r"\d+\.\d+\.\d+", formula_ver):
+              raise RuntimeError(f"Invalid formula semver: {formula_ver!r}")
+          if cask_ver != formula_ver:
+              raise RuntimeError(f"Version mismatch: formula={formula_ver}, cask={cask_ver}")
 
-          sums_url = "https://github.com/MEKreflect/MEKreflect-Releases/releases/download/v1.0.0/SHA256SUMS.txt"
+          release_tag = f"v{formula_ver}"
+          expected_prefix = f"https://github.com/MEKreflect/MEKreflect-Releases/releases/download/{release_tag}/"
+          for label, url in (("Formula/mekreflect.rb", formula_url), ("Casks/mekproof.rb", cask_url)):
+              if not url.startswith(expected_prefix):
+                  raise RuntimeError(f"{label} URL {url!r} does not match derived release tag {release_tag!r}")
+
+          sums_url = f"{expected_prefix}SHA256SUMS.txt"
 
           def head_status(url: str) -> str:
               proc = subprocess.run(
@@ -88,42 +100,82 @@ jobs:
                   check=False,
               )
               if proc.returncode != 0 or proc.stdout.strip() != "200":
-                  raise RuntimeError(f"HTTP check failed for {url}: rc={proc.returncode} status={proc.stdout.strip()} err={proc.stderr.strip()}")
+                  raise RuntimeError(
+                      f"HTTP check failed for {url}: rc={proc.returncode} "
+                      f"status={proc.stdout.strip()} err={proc.stderr.strip()}"
+                  )
               return proc.stdout.strip()
 
-          with tempfile.TemporaryDirectory(prefix="homebrew_tap_ci_") as td:
-              tmp = pathlib.Path(td)
-              sums_status = head_status(sums_url)
-              sums_path = tmp / "SHA256SUMS.txt"
-              subprocess.run(["curl", "-fsSL", "-o", str(sums_path), sums_url], check=True)
-              upstream_sums = {}
-              for line in sums_path.read_text(encoding="utf-8").splitlines():
-                  parts = line.strip().split()
-                  if len(parts) == 2:
-                      upstream_sums[parts[1]] = parts[0]
-              print(f"[OK] {sums_url} HTTP {sums_status} ({len(upstream_sums)} entries)")
+          stage_dir = pathlib.Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "homebrew_tap_release_assets"
+          stage_dir.mkdir(parents=True, exist_ok=True)
 
-              assets = [
-                  ("Formula/mekreflect.rb", "mek-cli-darwin-arm64.zip", formula_url, formula_sha),
-                  ("Casks/mekproof.rb", "MEKProof-darwin-arm64.dmg", cask_url, cask_sha),
-              ]
-              for src_file, fname, url, expected_sha in assets:
-                  status = head_status(url)
-                  dest = tmp / fname
-                  subprocess.run(["curl", "-fsSL", "-o", str(dest), url], check=True)
-                  h = hashlib.sha256()
-                  with dest.open("rb") as fh:
-                      for chunk in iter(lambda: fh.read(65536), b""):
-                          h.update(chunk)
-                  actual_sha = h.hexdigest()
-                  if actual_sha != expected_sha:
-                      raise RuntimeError(f"{src_file} SHA-256 mismatch: expected {expected_sha}, got {actual_sha}")
-                  if upstream_sums.get(fname) != actual_sha:
-                      raise RuntimeError(f"Upstream SHA256SUMS.txt mismatch for {fname}: {upstream_sums.get(fname)} != {actual_sha}")
-                  if expected_sha not in readme_text:
-                      raise RuntimeError(f"README.md missing SHA-256 {expected_sha} for {fname}")
-                  print(f"[OK] {fname}: HTTP {status}, SHA-256={actual_sha} matches {src_file}, upstream SHA256SUMS.txt, and README.md")
+          sums_status = head_status(sums_url)
+          sums_path = stage_dir / "SHA256SUMS.txt"
+          subprocess.run(["curl", "-fsSL", "-o", str(sums_path), sums_url], check=True)
+          upstream_sums = {}
+          for line in sums_path.read_text(encoding="utf-8").splitlines():
+              parts = line.strip().split()
+              if len(parts) == 2:
+                  upstream_sums[parts[1]] = parts[0]
+          print(f"[OK] {sums_url} HTTP {sums_status} ({len(upstream_sums)} entries)")
+
+          assets = [
+              ("Formula/mekreflect.rb", "mek-cli-darwin-arm64.zip", formula_url, formula_sha),
+              ("Casks/mekproof.rb", "MEKProof-darwin-arm64.dmg", cask_url, cask_sha),
+          ]
+          for src_file, fname, url, expected_sha in assets:
+              status = head_status(url)
+              dest = stage_dir / fname
+              subprocess.run(["curl", "-fsSL", "-o", str(dest), url], check=True)
+              h = hashlib.sha256()
+              with dest.open("rb") as fh:
+                  for chunk in iter(lambda: fh.read(65536), b""):
+                      h.update(chunk)
+              actual_sha = h.hexdigest()
+              if actual_sha != expected_sha:
+                  raise RuntimeError(f"{src_file} SHA-256 mismatch: expected {expected_sha}, got {actual_sha}")
+              if upstream_sums.get(fname) != actual_sha:
+                  raise RuntimeError(
+                      f"Upstream SHA256SUMS.txt mismatch for {fname}: {upstream_sums.get(fname)} != {actual_sha}"
+                  )
+              if expected_sha not in readme_text:
+                  raise RuntimeError(f"README.md missing SHA-256 {expected_sha} for {fname}")
+              print(
+                  f"[OK] {fname} ({release_tag}): HTTP {status}, SHA-256={actual_sha} "
+                  f"matches {src_file}, upstream SHA256SUMS.txt, and README.md"
+              )
           PY
+
+      - name: Verify Apple Developer ID signatures and stapled notarization (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          stage_dir="${RUNNER_TEMP}/homebrew_tap_release_assets"
+          cli_dir="${RUNNER_TEMP}/homebrew_tap_cli_unpacked"
+          dmg_mount="${RUNNER_TEMP}/homebrew_tap_dmg_mount"
+          rm -rf "${cli_dir}" "${dmg_mount}"
+          mkdir -p "${cli_dir}" "${dmg_mount}"
+
+          cleanup() {
+            if mount | grep -Fq "${dmg_mount}"; then
+              hdiutil detach "${dmg_mount}" -quiet || hdiutil detach "${dmg_mount}" -force -quiet || true
+            fi
+          }
+          trap cleanup EXIT
+
+          unzip -q "${stage_dir}/mek-cli-darwin-arm64.zip" -d "${cli_dir}"
+          codesign --verify --strict --verbose=2 \
+            -R 'anchor apple generic and certificate leaf[subject.OU] = "UQBGWBWKAD"' \
+            "${cli_dir}/cli/mek-mcp-proxy" \
+            "${cli_dir}/cli/mekshield-gatewayd" \
+            "${cli_dir}/cli/mek-attest-verify"
+
+          xcrun stapler validate "${stage_dir}/MEKProof-darwin-arm64.dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "${dmg_mount}" "${stage_dir}/MEKProof-darwin-arm64.dmg"
+          codesign --verify --deep --strict --verbose=2 \
+            -R 'anchor apple generic and certificate leaf[subject.OU] = "UQBGWBWKAD"' \
+            "${dmg_mount}/MEKProof.app"
+          xcrun stapler validate "${dmg_mount}/MEKProof.app"
 
       - name: Assert zero bytecode artifacts
         run: |
